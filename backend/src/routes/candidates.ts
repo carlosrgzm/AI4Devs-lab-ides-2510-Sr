@@ -57,12 +57,95 @@ const validateCandidateData = (data: Partial<CandidateRequestBody>): ValidationE
 };
 
 /**
- * GET /api/candidates
- * Get all candidates
+ * @swagger
+ * /api/candidates:
+ *   get:
+ *     summary: Obtener todos los candidatos
+ *     tags: [Candidates]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *         description: Buscar por nombre, apellidos o email
+ *       - in: query
+ *         name: educacion
+ *         schema:
+ *           type: string
+ *         description: Filtrar por educación
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *           minimum: 1
+ *         description: Número de página (empezando en 1)
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *           minimum: 1
+ *           maximum: 100
+ *         description: Número de resultados por página (máximo 100)
+ *     responses:
+ *       200:
+ *         description: Lista de candidatos obtenida exitosamente
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/CandidatesListResponse'
+ *       401:
+ *         description: No autorizado - Token de autenticación requerido
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       500:
+ *         description: Error interno del servidor
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
  */
 router.get('/', async (req: Request, res: Response) => {
   try {
+    const { search, educacion, page, limit } = req.query;
+    
+    // Build where clause for filtering
+    const where: any = {};
+    
+    if (search && typeof search === 'string') {
+      const searchTerm = search.trim();
+      if (searchTerm) {
+        where.OR = [
+          { nombre: { contains: searchTerm, mode: 'insensitive' } },
+          { apellidos: { contains: searchTerm, mode: 'insensitive' } },
+          { email: { contains: searchTerm, mode: 'insensitive' } }
+        ];
+      }
+    }
+    
+    if (educacion && typeof educacion === 'string') {
+      const educacionTerm = educacion.trim();
+      if (educacionTerm) {
+        where.educacion = { contains: educacionTerm, mode: 'insensitive' };
+      }
+    }
+
+    // Pagination
+    const pageNum = page ? Math.max(1, parseInt(page as string)) : 1;
+    const limitNum = limit ? Math.min(100, Math.max(1, parseInt(limit as string))) : 10;
+    const skip = (pageNum - 1) * limitNum;
+
+    // Get total count for pagination info
+    const total = await prisma.candidate.count({ where });
+
+    // Get paginated candidates
     const candidates = await prisma.candidate.findMany({
+      where,
       orderBy: {
         createdAt: 'desc'
       },
@@ -78,12 +161,21 @@ router.get('/', async (req: Request, res: Response) => {
         cvPath: true,
         createdAt: true,
         updatedAt: true
-      }
+      },
+      skip,
+      take: limitNum
     });
+
+    const totalPages = Math.ceil(total / limitNum);
 
     return res.status(200).json({
       candidates,
-      total: candidates.length
+      total,
+      page: pageNum,
+      limit: limitNum,
+      totalPages,
+      hasNextPage: pageNum < totalPages,
+      hasPreviousPage: pageNum > 1
     });
   } catch (error: any) {
     console.error('Error fetching candidates:', error);
@@ -95,8 +187,44 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 /**
- * POST /api/candidates
- * Create a new candidate
+ * @swagger
+ * /api/candidates:
+ *   post:
+ *     summary: Crear un nuevo candidato
+ *     tags: [Candidates]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             $ref: '#/components/schemas/CandidateInput'
+ *     responses:
+ *       201:
+ *         description: Candidato creado exitosamente
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SuccessResponse'
+ *       400:
+ *         description: Error de validación
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       401:
+ *         description: No autorizado - Token de autenticación requerido
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       500:
+ *         description: Error interno del servidor
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
  */
 router.post('/', upload.single('cv'), async (req: Request, res: Response) => {
   try {
@@ -192,9 +320,38 @@ router.post('/', upload.single('cv'), async (req: Request, res: Response) => {
 });
 
 /**
- * GET /api/candidates/:id/cv
- * Download candidate CV (secure access)
- * NOTE: This route must come before /:id to avoid route conflicts
+ * @swagger
+ * /api/candidates/{id}/cv:
+ *   get:
+ *     summary: Descargar CV de un candidato
+ *     tags: [Candidates]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: ID del candidato
+ *     responses:
+ *       200:
+ *         description: Archivo CV descargado exitosamente
+ *         content:
+ *           application/pdf:
+ *             schema:
+ *               type: string
+ *               format: binary
+ *       401:
+ *         description: No autorizado
+ *       404:
+ *         description: Candidato no encontrado o sin CV
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       500:
+ *         description: Error interno del servidor
  */
 router.get('/:id/cv', async (req: Request, res: Response) => {
   try {
@@ -252,9 +409,42 @@ router.get('/:id/cv', async (req: Request, res: Response) => {
 });
 
 /**
- * GET /api/candidates/:id
- * Get a single candidate by ID
- * NOTE: This route must come after /:id/cv to avoid route conflicts
+ * @swagger
+ * /api/candidates/{id}:
+ *   get:
+ *     summary: Obtener un candidato por ID
+ *     tags: [Candidates]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: ID del candidato
+ *     responses:
+ *       200:
+ *         description: Candidato obtenido exitosamente
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 candidate:
+ *                   $ref: '#/components/schemas/Candidate'
+ *       400:
+ *         description: ID inválido
+ *       401:
+ *         description: No autorizado
+ *       404:
+ *         description: Candidato no encontrado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       500:
+ *         description: Error interno del servidor
  */
 router.get('/:id', async (req: Request, res: Response) => {
   try {
@@ -302,8 +492,49 @@ router.get('/:id', async (req: Request, res: Response) => {
 });
 
 /**
- * PUT /api/candidates/:id
- * Update a candidate
+ * @swagger
+ * /api/candidates/{id}:
+ *   put:
+ *     summary: Actualizar un candidato existente
+ *     tags: [Candidates]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: ID del candidato a actualizar
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             $ref: '#/components/schemas/CandidateInput'
+ *     responses:
+ *       200:
+ *         description: Candidato actualizado exitosamente
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SuccessResponse'
+ *       400:
+ *         description: Error de validación
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       401:
+ *         description: No autorizado
+ *       404:
+ *         description: Candidato no encontrado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       500:
+ *         description: Error interno del servidor
  */
 router.put('/:id', upload.single('cv'), async (req: Request, res: Response) => {
   try {
@@ -427,6 +658,105 @@ router.put('/:id', upload.single('cv'), async (req: Request, res: Response) => {
     return res.status(500).json({
       error: 'Internal Server Error',
       message: 'Ha ocurrido un problema al actualizar el candidato. Inténtalo de nuevo más tarde.'
+    });
+  }
+});
+
+/**
+ * @swagger
+ * /api/candidates/{id}:
+ *   delete:
+ *     summary: Eliminar un candidato
+ *     tags: [Candidates]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: ID del candidato a eliminar
+ *     responses:
+ *       200:
+ *         description: Candidato eliminado exitosamente
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                   example: El candidato ha sido eliminado correctamente.
+ *       400:
+ *         description: ID inválido
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       401:
+ *         description: No autorizado
+ *       404:
+ *         description: Candidato no encontrado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       500:
+ *         description: Error interno del servidor
+ */
+router.delete('/:id', async (req: Request, res: Response) => {
+  try {
+    const candidateId = parseInt(req.params.id);
+    
+    if (isNaN(candidateId)) {
+      return res.status(400).json({
+        error: 'Invalid ID',
+        message: 'ID de candidato inválido'
+      });
+    }
+
+    // Check if candidate exists
+    const candidate = await prisma.candidate.findUnique({
+      where: { id: candidateId }
+    });
+
+    if (!candidate) {
+      return res.status(404).json({
+        error: 'Not Found',
+        message: 'Candidato no encontrado'
+      });
+    }
+
+    // Delete CV file if it exists
+    if (candidate.cvPath && fs.existsSync(candidate.cvPath)) {
+      try {
+        fs.unlinkSync(candidate.cvPath);
+        console.log(`CV file deleted: ${candidate.cvPath}`);
+      } catch (unlinkError) {
+        console.error('Error deleting CV file:', unlinkError);
+        // Continue with candidate deletion even if file deletion fails
+      }
+    }
+
+    // Delete candidate from database
+    await prisma.candidate.delete({
+      where: { id: candidateId }
+    });
+
+    console.log(`Candidate deleted: ID=${candidateId}, Email=${candidate.email}`);
+
+    return res.status(200).json({
+      message: 'El candidato ha sido eliminado correctamente.'
+    });
+  } catch (error: any) {
+    console.error('Error deleting candidate:', error);
+    console.error('Error message:', error.message);
+    console.error('Stack trace:', error.stack);
+
+    return res.status(500).json({
+      error: 'Internal Server Error',
+      message: 'Ha ocurrido un problema al eliminar el candidato. Inténtalo de nuevo más tarde.'
     });
   }
 });

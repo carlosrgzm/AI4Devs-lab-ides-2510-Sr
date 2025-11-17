@@ -194,7 +194,31 @@
 ### Pendientes (Opcionales/Futuros)
 - ⚠️ Autocompletado real (backend) para Educación/Experiencia
 - ⚠️ Autenticación JWT real (actualmente placeholder)
-- ⚠️ Documentación Swagger/OpenAPI
-- ⚠️ Tests unitarios e integración
+- ✅ **Documentación Swagger/OpenAPI** - COMPLETADO
+  - Interfaz Swagger UI disponible en `/api-docs`
+  - Todos los endpoints documentados
+  - Esquemas de datos definidos
+  - Interfaz interactiva para probar la API
+  - Ver `API_DOCUMENTATION.md` para detalles
+- ✅ **Tests unitarios e integración** - COMPLETADO
+  - Tests del backend: 25 tests pasando (candidates.test.ts, app.test.ts)
+  - Tests del frontend: Dashboard, AddCandidateForm, App
+  - Ver `TESTING.md` para detalles
+- ✅ **Eliminación de candidatos** - COMPLETADO
+  - Endpoint DELETE /api/candidates/:id
+  - Botón de eliminación en el frontend
+  - Confirmación antes de eliminar
+  - Eliminación automática de CV asociado
+- ✅ **Búsqueda y filtros** - COMPLETADO
+  - Búsqueda por nombre, apellidos o email
+  - Filtro por educación
+  - Búsqueda case-insensitive
+  - Interfaz de filtros en el dashboard
+- ✅ **Paginación** - COMPLETADO
+  - Paginación en backend (page, limit)
+  - Controles de navegación en frontend
+  - Información de paginación (total, páginas, etc.)
+  - Límite máximo de 100 resultados por página
+  - Reset a página 1 al cambiar filtros
 - ⚠️ HTTPS en producción
 

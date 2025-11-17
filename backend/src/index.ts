@@ -3,7 +3,10 @@ import express from 'express';
 import { PrismaClient } from '@prisma/client';
 import dotenv from 'dotenv';
 import cors from 'cors';
+import swaggerUi from 'swagger-ui-express';
+import { swaggerSpec } from './config/swagger';
 import candidatesRoutes from './routes/candidates';
+import authRoutes from './routes/auth';
 import { authenticate } from './middleware/auth';
 
 dotenv.config();
@@ -22,10 +25,19 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Swagger documentation
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+  customCss: '.swagger-ui .topbar { display: none }',
+  customSiteTitle: 'ATS API Documentation',
+}));
+
 // Routes
 app.get('/', (req, res) => {
   res.send('Hola LTI!');
 });
+
+// Auth routes (no authentication required)
+app.use('/api/auth', authRoutes);
 
 // API routes with authentication
 app.use('/api/candidates', authenticate, candidatesRoutes);
@@ -54,6 +66,9 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
   });
 });
 
-app.listen(port, () => {
-  console.log(`Server is running at http://localhost:${port}`);
-});
+// Only start server if not in test environment
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(port, () => {
+    console.log(`Server is running at http://localhost:${port}`);
+  });
+}

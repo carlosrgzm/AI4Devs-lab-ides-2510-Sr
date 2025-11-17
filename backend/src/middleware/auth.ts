@@ -1,24 +1,79 @@
 import { Request, Response, NextFunction } from 'express';
+import { verifyToken, extractTokenFromHeader, JWTPayload } from '../utils/jwt';
+
+// Extend Express Request to include user info
+declare global {
+  namespace Express {
+    interface Request {
+      user?: JWTPayload;
+    }
+  }
+}
 
 /**
- * Basic authentication middleware
- * TODO: Replace with proper JWT/session-based authentication
- * For now, this is a placeholder that checks for an Authorization header
+ * JWT Authentication middleware
+ * Verifies JWT token and attaches user info to request
+ * 
+ * TEMPORARY: Also accepts 'dummy-token' for backward compatibility during migration
+ * TODO: Remove dummy-token support once frontend is migrated to JWT
  */
 export const authenticate = (req: Request, res: Response, next: NextFunction) => {
-  // In a real implementation, this would validate JWT tokens or sessions
-  // For now, we'll accept requests with an Authorization header
-  const authHeader = req.headers.authorization;
-  
-  if (!authHeader) {
+  try {
+    const token = extractTokenFromHeader(req.headers.authorization);
+
+    if (!token) {
+      return res.status(401).json({
+        error: 'Unauthorized',
+        message: 'Se requiere autenticación para acceder a este recurso. Token no proporcionado.'
+      });
+    }
+
+    // TEMPORARY: Support for dummy-token during migration
+    if (token === 'dummy-token') {
+      // Create a mock user payload for backward compatibility
+      req.user = {
+        userId: 1,
+        email: 'dummy@example.com',
+        role: 'reclutador'
+      };
+      return next();
+    }
+
+    // Verify JWT token
+    const payload = verifyToken(token);
+    
+    // Attach user info to request
+    req.user = payload;
+    
+    next();
+  } catch (error: any) {
     return res.status(401).json({
       error: 'Unauthorized',
-      message: 'Se requiere autenticación para acceder a este recurso.'
+      message: error.message || 'Token inválido o expirado.'
     });
   }
+};
 
-  // Basic validation - in production, validate the token properly
-  // For now, just check that the header exists
-  next();
+/**
+ * Authorization middleware - Check if user has required role
+ */
+export const authorize = (...allowedRoles: string[]) => {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({
+        error: 'Unauthorized',
+        message: 'Usuario no autenticado.'
+      });
+    }
+
+    if (!allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: 'No tienes permisos para acceder a este recurso.'
+      });
+    }
+
+    next();
+  };
 };
 

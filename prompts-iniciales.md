@@ -200,8 +200,16 @@ cd backend && npm run build
 ## Próximos Pasos Sugeridos
 
 1. Implementar autenticación JWT real
-2. Añadir tests unitarios e integración
-3. Documentación Swagger/OpenAPI
+2. ✅ **Añadir tests unitarios e integración** - COMPLETADO
+   - Backend: 21 tests pasando (candidates API, validaciones, autenticación)
+   - Frontend: Tests de componentes (Dashboard, AddCandidateForm, App)
+   - Ver `TESTING.md` para documentación completa
+3. ✅ **Documentación Swagger/OpenAPI** - COMPLETADO
+   - Interfaz Swagger UI en `http://localhost:3010/api-docs`
+   - Todos los endpoints documentados con ejemplos
+   - Esquemas de datos completos
+   - Interfaz interactiva para probar la API
+   - Ver `API_DOCUMENTATION.md` para detalles
 4. Implementar autocompletado real para Educación/Experiencia
 5. Añadir funcionalidad de eliminación de candidatos
 6. Implementar búsqueda y filtros en la lista

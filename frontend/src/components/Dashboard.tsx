@@ -23,16 +23,47 @@ const Dashboard: React.FC = () => {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [educationFilter, setEducationFilter] = useState('');
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: 10,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false
+  });
+
+  useEffect(() => {
+    // Reset to page 1 when search or filter changes
+    setPagination(prev => ({ ...prev, page: 1 }));
+  }, [searchTerm, educationFilter]);
 
   useEffect(() => {
     fetchCandidates();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchTerm, educationFilter, pagination.page, pagination.limit]);
 
   const fetchCandidates = async () => {
     try {
       setLoading(true);
       setError(null);
-      const response = await fetch(`${API_URL}/api/candidates`, {
+      
+      // Build query parameters
+      const params = new URLSearchParams();
+      if (searchTerm.trim()) {
+        params.append('search', searchTerm.trim());
+      }
+      if (educationFilter.trim()) {
+        params.append('educacion', educationFilter.trim());
+      }
+      params.append('page', pagination.page.toString());
+      params.append('limit', pagination.limit.toString());
+      
+      const queryString = params.toString();
+      const url = `${API_URL}/api/candidates?${queryString}`;
+      
+      const response = await fetch(url, {
         headers: {
           'Authorization': 'Bearer dummy-token'
         }
@@ -44,6 +75,14 @@ const Dashboard: React.FC = () => {
 
       const data = await response.json();
       setCandidates(data.candidates || []);
+      setPagination({
+        page: data.page || 1,
+        limit: data.limit || 10,
+        total: data.total || 0,
+        totalPages: data.totalPages || 1,
+        hasNextPage: data.hasNextPage || false,
+        hasPreviousPage: data.hasPreviousPage || false
+      });
     } catch (err: any) {
       console.error('Error fetching candidates:', err);
       setError('Error al cargar los candidatos. Inténtalo de nuevo más tarde.');
@@ -58,6 +97,32 @@ const Dashboard: React.FC = () => {
 
   const handleEditCandidate = (candidateId: number) => {
     navigate(`/candidates/${candidateId}/edit`);
+  };
+
+  const handleDeleteCandidate = async (candidateId: number, nombre: string, apellidos: string) => {
+    if (!window.confirm(`¿Estás seguro de que quieres eliminar a ${nombre} ${apellidos}? Esta acción no se puede deshacer.`)) {
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/api/candidates/${candidateId}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': 'Bearer dummy-token'
+        }
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.message || 'Error al eliminar el candidato');
+      }
+
+      // Refresh the list
+      await fetchCandidates();
+    } catch (err: any) {
+      console.error('Error deleting candidate:', err);
+      alert(err.message || 'Error al eliminar el candidato. Inténtalo de nuevo más tarde.');
+    }
   };
 
   const handleDownloadCV = async (candidateId: number, nombre: string, apellidos: string) => {
@@ -120,6 +185,44 @@ const Dashboard: React.FC = () => {
           </button>
         </div>
 
+        {!loading && !error && (
+          <div className="filters-section">
+            <div className="filter-group">
+              <label htmlFor="search-input">Buscar:</label>
+              <input
+                id="search-input"
+                type="text"
+                placeholder="Buscar por nombre, apellidos o email..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="search-input"
+              />
+            </div>
+            <div className="filter-group">
+              <label htmlFor="education-filter">Filtrar por educación:</label>
+              <input
+                id="education-filter"
+                type="text"
+                placeholder="Ej: Ingeniería..."
+                value={educationFilter}
+                onChange={(e) => setEducationFilter(e.target.value)}
+                className="filter-input"
+              />
+            </div>
+            {(searchTerm || educationFilter) && (
+              <button
+                className="btn-clear-filters"
+                onClick={() => {
+                  setSearchTerm('');
+                  setEducationFilter('');
+                }}
+              >
+                Limpiar filtros
+              </button>
+            )}
+          </div>
+        )}
+
         {loading && (
           <div className="loading-message">
             <p>Cargando candidatos...</p>
@@ -135,7 +238,14 @@ const Dashboard: React.FC = () => {
 
         {!loading && !error && (
           <div className="dashboard-content">
-            <h2>Candidatos ({candidates.length})</h2>
+            <div className="candidates-header">
+              <h2>Candidatos ({pagination.total})</h2>
+              {pagination.totalPages > 1 && (
+                <div className="pagination-info">
+                  Página {pagination.page} de {pagination.totalPages}
+                </div>
+              )}
+            </div>
             
             {candidates.length === 0 ? (
               <div className="empty-state">
@@ -180,18 +290,51 @@ const Dashboard: React.FC = () => {
                         </td>
                         <td>{formatDate(candidate.createdAt)}</td>
                         <td>
-                          <button
-                            className="btn-edit"
-                            onClick={() => handleEditCandidate(candidate.id)}
-                            aria-label={`Editar ${candidate.nombre} ${candidate.apellidos}`}
-                          >
-                            ✏️ Editar
-                          </button>
+                          <div className="action-buttons">
+                            <button
+                              className="btn-edit"
+                              onClick={() => handleEditCandidate(candidate.id)}
+                              aria-label={`Editar ${candidate.nombre} ${candidate.apellidos}`}
+                            >
+                              ✏️ Editar
+                            </button>
+                            <button
+                              className="btn-delete"
+                              onClick={() => handleDeleteCandidate(candidate.id, candidate.nombre, candidate.apellidos)}
+                              aria-label={`Eliminar ${candidate.nombre} ${candidate.apellidos}`}
+                            >
+                              🗑️ Eliminar
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {pagination.totalPages > 1 && (
+              <div className="pagination-controls">
+                <button
+                  className="btn-pagination"
+                  onClick={() => setPagination(prev => ({ ...prev, page: prev.page - 1 }))}
+                  disabled={!pagination.hasPreviousPage || loading}
+                  aria-label="Página anterior"
+                >
+                  ← Anterior
+                </button>
+                <span className="pagination-info-text">
+                  Página {pagination.page} de {pagination.totalPages}
+                </span>
+                <button
+                  className="btn-pagination"
+                  onClick={() => setPagination(prev => ({ ...prev, page: prev.page + 1 }))}
+                  disabled={!pagination.hasNextPage || loading}
+                  aria-label="Página siguiente"
+                >
+                  Siguiente →
+                </button>
               </div>
             )}
           </div>
